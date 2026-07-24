@@ -28,60 +28,42 @@ HOMEWORK_VERDICTS = {
     'rejected': 'Работа проверена: у ревьюера есть замечания.'
 }
 
-MISSING_TOKENS_MESSAGE = (
-    'Отсутствуют обязательные переменные окружения: {tokens}'
-)
-SEND_MESSAGE_SUCCESS_MESSAGE = 'Бот отправил сообщение "{message}"'
-SEND_MESSAGE_FAILURE_MESSAGE = (
-    'Сбой при отправке сообщения "{message}" в VK: {error}'
-)
-REQUEST_PARAMS_MESSAGE = 'url={url}, headers={headers}, params={params}'
-REQUEST_CONNECTION_ERROR_MESSAGE = (
+MISSING_TOKENS = 'Отсутствуют обязательные переменные окружения: {tokens}'
+SEND_SUCCESS = 'Бот отправил сообщение "{message}"'
+SEND_FAILURE = 'Сбой при отправке сообщения "{message}" в VK: {error}'
+CONNECTION_ERROR = (
     'Эндпоинт недоступен. Ошибка подключения: {error}. '
-    + REQUEST_PARAMS_MESSAGE
+    'url={url}, headers={headers}, params={params}'
 )
-REQUEST_BAD_STATUS_MESSAGE = (
+BAD_STATUS = (
     'Эндпоинт недоступен. Код ответа API: {status_code}. '
-    + REQUEST_PARAMS_MESSAGE
+    'url={url}, headers={headers}, params={params}'
 )
-API_ERROR_MESSAGE = (
-    'API сообщил об ошибке: {key}={value}. ' + REQUEST_PARAMS_MESSAGE
+API_ERROR = (
+    'API сообщил об ошибке: {key}={value}. '
+    'url={url}, headers={headers}, params={params}'
 )
-INVALID_RESPONSE_TYPE_MESSAGE = (
+INVALID_RESPONSE_TYPE = (
     'Ответ API имеет некорректный тип: получен {type}, ожидался словарь.'
 )
-MISSING_HOMEWORKS_KEY_MESSAGE = (
-    'В ответе API отсутствует ожидаемый ключ `homeworks`.'
-)
-INVALID_HOMEWORKS_TYPE_MESSAGE = (
+MISSING_HOMEWORKS_KEY = 'В ответе API отсутствует ожидаемый ключ `homeworks`.'
+INVALID_HOMEWORKS_TYPE = (
     'Данные под ключом `homeworks` имеют некорректный тип: '
     'получен {type}, ожидался список.'
 )
-MISSING_HOMEWORK_NAME_MESSAGE = (
+MISSING_HOMEWORK_NAME = (
     'В информации о домашней работе отсутствует ключ `homework_name`.'
 )
-MISSING_STATUS_MESSAGE = (
-    'В информации о домашней работе отсутствует ключ `status`.'
-)
-UNEXPECTED_STATUS_MESSAGE = (
+MISSING_STATUS = 'В информации о домашней работе отсутствует ключ `status`.'
+UNEXPECTED_STATUS = (
     'Неожиданный статус домашней работы в ответе API: `{status}`.'
 )
-STATUS_CHANGED_MESSAGE = (
+STATUS_CHANGED = (
     'Изменился статус проверки работы "{homework_name}". {verdict}'
 )
-NO_NEW_STATUSES_MESSAGE = 'Новых статусов домашних работ нет.'
-PROGRAM_FAILURE_MESSAGE = 'Сбой в работе программы: {error}'
+NO_NEW_STATUSES = 'Новых статусов домашних работ нет.'
+PROGRAM_FAILURE = 'Сбой в работе программы: {error}'
 
-LOG_FILE = __file__ + '.log'
-
-logging.basicConfig(
-    level=logging.DEBUG,
-    format='%(asctime)s [%(levelname)s] %(message)s',
-    handlers=(
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler(LOG_FILE),
-    )
-)
 logger = logging.getLogger(__name__)
 
 
@@ -89,7 +71,7 @@ def check_tokens():
     """Проверяет доступность обязательных переменных окружения."""
     missing_tokens = [name for name in TOKEN_NAMES if not globals()[name]]
     if missing_tokens:
-        message = MISSING_TOKENS_MESSAGE.format(tokens=missing_tokens)
+        message = MISSING_TOKENS.format(tokens=missing_tokens)
         logger.critical(message)
         raise EnvironmentError(message)
 
@@ -105,12 +87,10 @@ def send_message(vk, message):
             message=message,
             random_id=random.randint(1, 1_000_000_000)
         )
-        logger.debug(SEND_MESSAGE_SUCCESS_MESSAGE.format(message=message))
+        logger.debug(SEND_SUCCESS.format(message=message))
         return True
     except Exception as error:
-        logger.exception(
-            SEND_MESSAGE_FAILURE_MESSAGE.format(message=message, error=error)
-        )
+        logger.exception(SEND_FAILURE.format(message=message, error=error))
         return False
 
 
@@ -123,23 +103,19 @@ def get_api_answer(timestamp):
         response = requests.get(**request_kwargs)
     except requests.RequestException as error:
         raise ConnectionError(
-            REQUEST_CONNECTION_ERROR_MESSAGE.format(
-                error=error, **request_kwargs
-            )
+            CONNECTION_ERROR.format(error=error, **request_kwargs)
         )
     if response.status_code != HTTPStatus.OK:
-        raise requests.HTTPError(
-            REQUEST_BAD_STATUS_MESSAGE.format(
+        raise ConnectionError(
+            BAD_STATUS.format(
                 status_code=response.status_code, **request_kwargs
             )
         )
     data = response.json()
     for key in ('code', 'error'):
         if key in data:
-            raise ValueError(
-                API_ERROR_MESSAGE.format(
-                    key=key, value=data[key], **request_kwargs
-                )
+            raise ConnectionError(
+                API_ERROR.format(key=key, value=data[key], **request_kwargs)
             )
     return data
 
@@ -147,29 +123,25 @@ def get_api_answer(timestamp):
 def check_response(response):
     """Проверяет ответ API на соответствие документации."""
     if not isinstance(response, dict):
-        raise TypeError(
-            INVALID_RESPONSE_TYPE_MESSAGE.format(type=type(response))
-        )
+        raise TypeError(INVALID_RESPONSE_TYPE.format(type=type(response)))
     if 'homeworks' not in response:
-        raise KeyError(MISSING_HOMEWORKS_KEY_MESSAGE)
+        raise KeyError(MISSING_HOMEWORKS_KEY)
     homeworks = response['homeworks']
     if not isinstance(homeworks, list):
-        raise TypeError(
-            INVALID_HOMEWORKS_TYPE_MESSAGE.format(type=type(homeworks))
-        )
+        raise TypeError(INVALID_HOMEWORKS_TYPE.format(type=type(homeworks)))
     return homeworks
 
 
 def parse_status(homework):
     """Извлекает статус конкретной домашней работы."""
     if 'homework_name' not in homework:
-        raise KeyError(MISSING_HOMEWORK_NAME_MESSAGE)
+        raise KeyError(MISSING_HOMEWORK_NAME)
     if 'status' not in homework:
-        raise KeyError(MISSING_STATUS_MESSAGE)
+        raise KeyError(MISSING_STATUS)
     status = homework['status']
     if status not in HOMEWORK_VERDICTS:
-        raise ValueError(UNEXPECTED_STATUS_MESSAGE.format(status=status))
-    return STATUS_CHANGED_MESSAGE.format(
+        raise ValueError(UNEXPECTED_STATUS.format(status=status))
+    return STATUS_CHANGED.format(
         homework_name=homework['homework_name'],
         verdict=HOMEWORK_VERDICTS[status]
     )
@@ -177,10 +149,7 @@ def parse_status(homework):
 
 def main():
     """Основная логика работы бота."""
-    try:
-        check_tokens()
-    except EnvironmentError:
-        return
+    check_tokens()
 
     vk = vk_api.VkApi(token=VK_TOKEN).get_api()
     timestamp = int(time.time())
@@ -194,10 +163,9 @@ def main():
                 if send_message(vk, parse_status(homeworks[0])):
                     timestamp = response.get('current_date', timestamp)
             else:
-                logger.debug(NO_NEW_STATUSES_MESSAGE)
-                timestamp = response.get('current_date', timestamp)
+                logger.debug(NO_NEW_STATUSES)
         except Exception as error:
-            message = PROGRAM_FAILURE_MESSAGE.format(error=error)
+            message = PROGRAM_FAILURE.format(error=error)
             logger.error(message)
             if message != last_error_message and send_message(vk, message):
                 last_error_message = message
@@ -205,4 +173,12 @@ def main():
 
 
 if __name__ == '__main__':
+    logging.basicConfig(
+        level=logging.DEBUG,
+        format='%(asctime)s [%(levelname)s] %(message)s',
+        handlers=(
+            logging.StreamHandler(sys.stdout),
+            logging.FileHandler(f'{__file__}.log'),
+        )
+    )
     main()
